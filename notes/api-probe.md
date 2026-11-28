@@ -68,3 +68,16 @@
 - `quota/limit` 的 limits 数组结构可能随版本变化 → 已用语义识别而非硬编码索引
 - JWT 会过期 → 客户端会自动刷新并写回 credentials.json，App 现读现解密不受影响
 - 估算限额只在百分比处于中间区间时显示，避免小样本误差
+
+## 2026-11-28 追记：大模型 token 迁移进 linked_bigmodel
+
+ZCode 更新后，独立的 `oauth:bigmodel:access_token` 键被移除，改为聚合键 `oauth:linked_bigmodel`（`enc:v2:os:` 加密），解密后是 JSON：
+
+```json
+{"customerId":"…","userId":"…","accessToken":"eyJ…（普通 JWT，len≈334）"}
+```
+
+- 客户端（app.asar `out/host/index.js`）构造重置请求：`codingPlanAuthorization: r.accessToken.trim()`，即 **`X-Bigmodel-Authorization` 裸传 JWT，不再加 `Bearer ` 前缀**（旧独立键时代需要前缀）。`Authorization` 仍是 `Bearer <zcodejwttoken>`。
+- `oauth:active_provider` 解密值变为 `zai_cn`（另有 `oauth:zai_cn:access_token` 的 JWT，与 bigmodel 体系无关，勿混用）。
+- `resolveCodingPlanResetAuthorization` 报错链：`coding_plan_reset_account_access_required` → `coding_plan_reset_zcode_jwt_required` → `coding_plan_reset_maas_jwt_required`（accessToken 为空时）→ `coding_plan_reset_account_changed`。
+- reset/status 与 quota/limit 路径、domain 均未变；两接口用迁移后凭证实测均 200。

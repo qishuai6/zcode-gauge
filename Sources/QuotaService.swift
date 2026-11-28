@@ -50,6 +50,7 @@ enum Credentials {
     static let v2Prefix = "enc:v2:"
     static let storePath = NSString(string: "~/.zcode/v2/credentials.json").expandingTildeInPath
 
+    /// 返回 (api-key 裸值, zcodejwt, X-Bigmodel-Authorization 请求头值——新 JWT 裸传，旧键自带 Bearer)
     static func load() -> (apiKey: String, jwt: String, oauth: String)? {
         guard let data = FileManager.default.contents(atPath: storePath),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
@@ -91,7 +92,8 @@ enum Credentials {
         var apiKey: String?
         var anyPlanApiKey: String?   // 2026-10-19 起 api-key 挂在 team 计划 key 下，individual 匹配不到时兜底
         var jwt: String?
-        var oauth: String?
+        var legacyOauth: String?
+        var linkedOauth: String?
         for (k, v) in json {
             guard let plain = decrypt(v) else { continue }
             if k.contains("coding-plan") && k.contains("api-key") {
@@ -99,9 +101,17 @@ enum Credentials {
                 else { anyPlanApiKey = anyPlanApiKey ?? plain }
             }
             if k == "zcodejwttoken" { jwt = plain }
-            if k == "oauth:bigmodel:access_token" { oauth = plain }
+            if k == "oauth:bigmodel:access_token" { legacyOauth = plain }
+            // 2026-11-28 起大模型 token 挪进 linked_bigmodel 聚合 JSON（customerId/userId/accessToken）
+            if k == "oauth:linked_bigmodel",
+               let obj = try? JSONSerialization.jsonObject(with: Data(plain.utf8)) as? [String: String],
+               let token = obj["accessToken"], !token.isEmpty {
+                linkedOauth = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
-        guard let apiKey = apiKey ?? anyPlanApiKey, let jwt, let oauth else { return nil }
+        // 新客户端 X-Bigmodel-Authorization 裸传 JWT（不加 Bearer）；旧独立键沿用旧的 Bearer 前缀
+        guard let apiKey = apiKey ?? anyPlanApiKey, let jwt,
+              let oauth = linkedOauth ?? legacyOauth.map({ "Bearer " + $0 }) else { return nil }
         return (apiKey, jwt, oauth)
     }
 
@@ -274,7 +284,7 @@ final class QuotaService {
         guard let cred = Credentials.load() else { done(false, nil); return }
         get("https://zcode.z.ai/api/v1/coding-plan/reset/status", headers: [
             "Authorization": "Bearer " + cred.jwt,
-            "X-Bigmodel-Authorization": "Bearer " + cred.oauth,
+            "X-Bigmodel-Authorization": cred.oauth,
             "Bigmodel-Target-Type": "PERSONAL",
         ]) { code, data in
             guard code == 200, let data,
