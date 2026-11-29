@@ -44,8 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.refreshing = false
             self.snapshot = snap
             var errors: [String] = []
-            if !snap.quotaOK { errors.append("额度接口不可达") }
-            if !snap.resetOK { errors.append("重置接口不可达") }
+            if !snap.quotaOK { errors.append(snap.quotaDiag ?? "额度接口不可达") }
+            if !snap.resetOK { errors.append(snap.resetDiag ?? "重置接口不可达") }
             if !snap.localOK { errors.append("本地统计不可用") }
             self.lastErrorMessage = errors.isEmpty ? nil : errors.joined(separator: " · ")
             self.updateStatusTitle()
